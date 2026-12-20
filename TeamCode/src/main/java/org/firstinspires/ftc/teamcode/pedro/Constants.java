@@ -18,129 +18,67 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
 public class Constants {
 
-    // ==========================================
-    // DRIVETRAIN CONFIGURATION
-    // ==========================================
+    // DRIVETRAIN
 
-    public static MecanumConfig drivetrainConfig = new MecanumConfig(c -> {
+    public static MecanumConfig drivetrainConfig =
+            new MecanumConfig(c -> {
 
-        c.frontLeftName.set("leftFront");
-        c.backLeftName.set("leftBack");
-        c.frontRightName.set("rightFront");
-        c.backRightName.set("rightBack");
+                c.frontLeftName.set("leftFront");
+                c.frontRightName.set("rightFront");
+                c.backLeftName.set("leftBack");
+                c.backRightName.set("rightBack");
 
-        c.frontLeftDirection.set(DcMotorSimple.Direction.REVERSE);
-        c.backLeftDirection.set(DcMotorSimple.Direction.REVERSE);
-        c.frontRightDirection.set(DcMotorSimple.Direction.FORWARD);
-        c.backRightDirection.set(DcMotorSimple.Direction.FORWARD);
+                c.frontLeftDirection.set(
+                        DcMotorSimple.Direction.REVERSE);
+                c.backLeftDirection.set(
+                        DcMotorSimple.Direction.REVERSE);
+                c.frontRightDirection.set(
+                        DcMotorSimple.Direction.FORWARD);
+                c.backRightDirection.set(
+                        DcMotorSimple.Direction.FORWARD);
+            });
 
-    });
-
-    // ==========================================
-    // PINPOINT LOCALIZER CONFIGURATION
-    // ==========================================
+    // PINPOINT
 
     public static PinpointConfig localizerConfig = new PinpointConfig(c -> {
-
         c.name.set("pinpoint");
-
-        c.podType.set(
-                GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD
-        );
-
-        c.offsetUnits.set(DistanceUnit.INCH);
+        c.podType.set(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
+        c.xPodOffset.set(-3.106201960780727);
+        c.yPodOffset.set(-6.681254800898323);
+        c.xPodDirection.set(GoBildaPinpointDriver.EncoderDirection.REVERSED);
+        c.yPodDirection.set(GoBildaPinpointDriver.EncoderDirection.FORWARD);
         c.globalDistanceUnit.set(DistanceUnit.INCH);
-
-        // Forward pod - previously forwardPodY
-        c.xPodOffset.set(-4.27314645669);
-        c.xPodDirection.set(
-                GoBildaPinpointDriver.EncoderDirection.REVERSED
-        );
-
-        // Strafe pod - previously strafePodX
-        c.yPodOffset.set(-7.5339448819);
-        c.yPodDirection.set(
-                GoBildaPinpointDriver.EncoderDirection.FORWARD
-        );
-
+        c.offsetUnits.set(DistanceUnit.INCH);
     });
 
-    // ==========================================
-    // FORESIGHT CONFIGURATION
-    // ==========================================
-    // UNTUNED
-    // Expected robot mass approximately 13 kg.
-    // Replace this entire block with AutoTune
-    // results after completing robot assembly.
-    // ==========================================
+    // FORESIGHT
+    // Temporary values until AutoTune is completed.
 
-    public static ForesightConfig foresightConfig = new ForesightConfig(c -> {
+    public static ForesightConfig foresightConfig = new ForesightConfig(
+            c -> {
+                Controller primaryTranslationalForward = Controller.proportional(0.34878125614846633);
+                Controller secondaryTranslationalForward = Controller.proportional(0.12886535454005238);
+                Controller primaryTranslationalLateral = Controller.proportional(0.5550030572443132);
+                Controller secondaryTranslationalLateral = Controller.proportional(0.20505879969695698);
 
-        // Temporary translational controllers
+                c.forwardTranslational.set(Controller.piecewise(secondaryTranslationalForward).put(2.5, primaryTranslationalForward));
+                c.strafeTranslational.set(Controller.piecewise(secondaryTranslationalLateral).put(2.5, primaryTranslationalLateral));
 
-        c.forwardTranslational.set(
-                Controller.piecewise(Controller.proportional(0.1))
-                        .put(2.5, Controller.proportional(0.3))
-        );
+                c.coast.set(Controller.proportionalFeedforward(0.013528585657592155));
+                c.brake.set(Controller.proportionalFeedforward(0.011499297808953332));
 
-        c.strafeTranslational.set(
-                Controller.piecewise(Controller.proportional(0.1))
-                        .put(2.5, Controller.proportional(0.3))
-        );
+                c.headingFeedback.set(Controller.proportional(2.475493490561727));
+                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.059903705787504966, 0.004279281763973019));
 
-        // Temporary heading controller
+                c.linearBrakeCoefficients.set(Matrix.diag(0.11969340695023899, 0.094866345141795));
+                c.quadraticBrakeCoefficients.set(Matrix.diag(0.0013248579835357993, 0.001449825977593856));
 
-        c.headingFeedback.set(
-                Controller.proportional(5.26)
-        );
-
-        // Temporary coast and brake controllers
-
-        c.coast.set(
-                Controller.proportionalFeedforward(0.01098)
-        );
-
-        c.brake.set(
-                Controller.proportionalFeedforward(0.00873)
-        );
-
-        // Temporary heading braking coefficients
-
-        c.headingBrakeCoefficients.set(
-                Vector2D.cartesian(0.05642, 0.00638)
-        );
-
-        // Temporary linear braking coefficients
-
-        c.linearBrakeCoefficients.set(
-                Matrix.diag(0.10606, 0.08719)
-        );
-
-        // Temporary quadratic braking coefficients
-
-        c.quadraticBrakeCoefficients.set(
-                Matrix.diag(0.001466, 0.001384)
-        );
-
-        // Old robot velocities - temporary
-        // Units are inches per second
-
-        c.maxAchievableForwardVelocity.set(73.80162421);
-        c.maxAchievableStrafeVelocity.set(54.0536534194);
-
-        // Old robot deceleration - temporary
-        // Pedro 3 requires positive values
-        // Units are inches per second squared
-
-        c.naturalForwardDeceleration.set(55.09376904);
-        c.naturalStrafeDeceleration.set(69.73325289);
-
-    });
-
-    // ==========================================
-    // CREATE FOLLOWER
-    // ==========================================
-
+                c.maxAchievableForwardVelocity.set(73.04064798868721);
+                c.maxAchievableStrafeVelocity.set(57.405553208335995);
+                c.naturalForwardDeceleration.set(33.0421093967721);
+                c.naturalStrafeDeceleration.set(70.27847526286722);
+            }
+    );
     public static Follower create(HardwareMap hardwareMap) {
 
         return new Follower(
@@ -148,12 +86,6 @@ public class Constants {
                 new Mecanum(hardwareMap, drivetrainConfig),
                 new Foresight(foresightConfig)
         );
-
     }
 
-    // Compatibility with existing OpModes
-
-    public static Follower createFollower(HardwareMap hardwareMap) {
-        return create(hardwareMap);
-    }
 }
