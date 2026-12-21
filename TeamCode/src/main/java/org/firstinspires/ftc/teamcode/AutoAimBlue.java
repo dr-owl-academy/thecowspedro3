@@ -9,7 +9,6 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
-//wasaup
 
 /**
  * Blue alliance nearest-hive auto-aim and robot-centric mecanum drive.
@@ -18,7 +17,8 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
  *       Pinpoint receives the fixed pose once when READY. No buttons needed.
  * PLAY: Sets turretTurner to 0.50 (left). Wait until the turret has settled.
  *       Left stick drives/ strafes; right stick X rotates the chassis.
- *       Tap A to toggle continuous nearest-blue-opening tracking; B stops it.
+ *       Tap A to toggle continuous nearest-alliance-opening tracking; B stops it.
+ *       At a servo travel limit, automatically return to 0.50 and resume aiming.
  *       Hold X with auto-aim off to return to 0.50. Y selects launcher.
  * Pinpoint cannot see which opening is up. This is a swivel test only.
  * Without launcher measurements both launchers aim from the robot center.
@@ -27,8 +27,8 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
  * the audience/red corner is (0,0), +X points to blue, +Y away from the
  * audience, 0 degrees is +X, +90 is +Y. Positive turret yaw is left/CCW.
  */
-@TeleOp(name = "Auto Aim Test", group = "The Cows")
-public class AutoAimTest extends OpMode {
+@TeleOp(name = "Auto Aim Blue", group = "The Cows")
+public class AutoAimBlue extends OpMode {
     // From the team's Pedro v3 Constants. Recheck if either pod has been moved.
     static final double X_POD_IN = -3.106201960780727;
     static final double Y_POD_IN = -6.681254800898323;
@@ -38,6 +38,8 @@ public class AutoAimTest extends OpMode {
     // FIRST BIOBUZZ figures 9-8 to 9-10. Lateral offset = 25.5 / 2.
     // Along field = (42.91/2 - (59.55-43.95)*sin(30)) / cos(30).
     static final double MID = 72.0, SIDE = 12.75, END = 15.77;
+    static final int ALLIANCE_SIDE = 1;
+    static final String ALLIANCE_NAME = "Blue";
 
     // Each row takes FOUR measurements in mm, with launcher pointing forward:
     // center to pivot (forward, left), pivot to ball release (forward, left).
@@ -64,7 +66,7 @@ public class AutoAimTest extends OpMode {
     static final double MAX_DEG = (1.0 - CENTER_POS) * DEG_PER_UNIT;
     static final double TEST_DEG_PER_SEC = 360.0; // Shooter command degrees/second
     static final double DRIVE_POWER = .50;  // Limited speed for aim testing.
-    private boolean autoAim;
+    private boolean autoAim, returningToCenter;
     private DcMotor leftFront, rightFront, leftBack, rightBack;
     private boolean driveReady, driveReleased;
 
@@ -130,12 +132,13 @@ public class AutoAimTest extends OpMode {
         telemetry.addLine(swivel == null ? "Preview only. No turretTurner servo."
                 : "PLAY moves the servo to 0.50 (left). Clear the turret.");
         telemetry.addData("Drive", driveReady ? "Ready, 50% test power" : "Missing drivetrain motor");
-        telemetry.addLine("Blue alliance. Nearest opening selected automatically.");
+        telemetry.addLine(ALLIANCE_NAME + " alliance. Nearest opening selected automatically.");
         telemetry.update();
     }
 
     @Override public void start() {
         autoAim = false;
+        returningToCenter = false;
         driveReleased = false;
         waitForARelease = gamepad1.a;
         // The position is always the physical midpoint. No homing or zeroing.
@@ -158,14 +161,15 @@ public class AutoAimTest extends OpMode {
         if (!gamepad1.x) waitForXRelease = false;
         if (!poseValid || gamepad1.b || swivel == null) autoAim = false;
         else if (toggle) autoAim = !autoAim;
+        if (!autoAim) returningToCenter = false;
 
         LauncherGeometry layout = nectar ? NECTAR : POLLEN;
-        int end = nearestBlueEnd(x, y);
-        Aim aim = poseValid ? solve(x, y, heading, 1, end, layout) : null;
+        int end = nearestAllianceEnd(x, y);
+        Aim aim = poseValid ? solve(x, y, heading, ALLIANCE_SIDE, end, layout) : null;
         showPose();
-        telemetry.addData("Target", "Blue %s / %s", end < 0 ? "Audience" : "Far",
+        telemetry.addData("Target", "%s %s / %s", ALLIANCE_NAME, end < 0 ? "Audience" : "Far",
                 nectar ? "Nectar" : "Pollen");
-        telemetry.addData("Opening (in)", "%.2f, %.2f", MID + SIDE, MID + end * END);
+        telemetry.addData("Opening (in)", "%.2f, %.2f", MID + ALLIANCE_SIDE * SIDE, MID + end * END);
         if (aim != null) {
             telemetry.addData(layout.known ? "Launch yaw / range" : "CENTER ESTIMATE",
                     "%+.1f deg / %.1f in", aim.yaw, aim.distance);
@@ -174,7 +178,8 @@ public class AutoAimTest extends OpMode {
 
         double target = aim == null ? Double.NaN : legalAngle(
                 aim.yaw - CENTER_YAW_DEG, commandedDeg, MIN_DEG, MAX_DEG);
-        if (Double.isFinite(target)) telemetry.addData("Target servo", "%.5f", servoPosition(target));
+        if (!returningToCenter && Double.isFinite(target))
+            telemetry.addData("Target servo", "%.5f", servoPosition(target));
 
         String state;
         if (swivel == null) state = "Preview only. Check turretTurner in Robot Config.";
@@ -185,11 +190,19 @@ public class AutoAimTest extends OpMode {
                 moveToward(0, dt);
                 state = "Returning to 0.50.";
             } else state = "Tap A to enable continuous auto-aim.";
+        } else if (returningToCenter || (aim != null && !Double.isFinite(target))) {
+            // Keep auto-aim active. Finish the full return to the midpoint
+            // before calculating a new aiming command from the live robot pose.
+            returningToCenter = true;
+            moveToward(0.0, dt);
+            telemetry.addData("Target servo", "%.5f", CENTER_POS);
+            state = "Travel limit: returning to 0.50 automatically.";
+            if (commandedDeg == 0.0) {
+                returningToCenter = false;
+                state = "Centered. Resuming auto-aim.";
+            }
         } else if (aim == null) state = "Too close to target. Waiting for valid angle.";
-        else if (!Double.isFinite(target)) {
-            autoAim = false;
-            state = "Servo travel limit. Hold X to center; tap A again.";
-        } else {
+        else {
             // Swivel test: nearest geometric opening even when its cell is down.
             // Never run a feeder or wheel from this state.
             moveToward(target, dt);
@@ -205,9 +218,9 @@ public class AutoAimTest extends OpMode {
         telemetry.update();
     }
 
-    // Both blue openings have the same X, and are symmetric about y=72.
-    static int nearestBlueEnd(double x, double y) {
-        double dx = MID + SIDE - x;
+    // Both alliance openings have the same X, and are symmetric about y=72.
+    static int nearestAllianceEnd(double x, double y) {
+        double dx = MID + ALLIANCE_SIDE * SIDE - x;
         double nearDy = MID - END - y, farDy = MID + END - y;
         return dx * dx + nearDy * nearDy <= dx * dx + farDy * farDy ? -1 : 1;
     }
@@ -269,6 +282,7 @@ public class AutoAimTest extends OpMode {
 
     @Override public void stop() {
         autoAim = false;
+        returningToCenter = false;
         stopDrive();
     }
 
@@ -327,7 +341,7 @@ public class AutoAimTest extends OpMode {
     }
 
     // Keep tracking on the closest revolution across +180 / -180. Do not
-    // unexpectedly sweep a full turn at an endpoint. Hold X to unwind there.
+    // unexpectedly sweep a full turn at an endpoint. Automatically unwind to 0.50 there.
     static double legalAngle(double requested, double current, double lo, double hi) {
         if (!(current >= lo && current <= hi)) return Double.NaN;
         double delta = wrap(requested - current);
