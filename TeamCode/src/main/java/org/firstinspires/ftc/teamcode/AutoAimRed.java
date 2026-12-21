@@ -15,13 +15,13 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
  * All controls use gamepad 1. No flywheel, intake, feeder or hood writes.
  * INIT: Keep the robot stationary at (9, 9, 90 deg).
  *       Pinpoint receives the fixed pose once when READY. No buttons needed.
- * PLAY: Sets turretTurner to 0.50 (left). Wait until the turret has settled.
+ * PLAY: Sets turretTurner to 0.50 (calibrated midpoint). Wait until the turret has settled.
  *       Left stick drives/ strafes; right stick X rotates the chassis.
  *       Tap A to toggle continuous nearest-alliance-opening tracking; B stops it.
  *       At a servo travel limit, automatically return to 0.50 and resume aiming.
- *       Hold X with auto-aim off to return to 0.50. Y selects launcher.
+ *       Hold X with auto-aim off to return to 0.50. Nectar turret only.
  * Pinpoint cannot see which opening is up. This is a swivel test only.
- * Without launcher measurements both launchers aim from the robot center.
+ * Aims from the measured nectar turret pivot; ball release offset assumed zero.
  *
  * In this field frame (inches),
  * the audience/red corner is (0,0), +X points to blue, +Y away from the
@@ -41,13 +41,10 @@ public class AutoAimRed extends OpMode {
     static final int ALLIANCE_SIDE = -1;
     static final String ALLIANCE_NAME = "Red";
 
-    // Each row takes FOUR measurements in mm, with launcher pointing forward:
-    // center to pivot (forward, left), pivot to ball release (forward, left).
-    // Back and right are negative. A measured zero is OK. Keep unknowns as NaN.
-    // Without geometry both launchers use the same approximate center bearing.
-    static final double UNKNOWN = Double.NaN;
-    static final LauncherGeometry POLLEN = new LauncherGeometry(UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN);
-    static final LauncherGeometry NECTAR = new LauncherGeometry(UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN);
+    // Robot-relative measurements in mm: forward, left, release-forward, release-left.
+    // Nectar pivot is 145.9 mm behind and 92 mm left of the Pinpoint tracking center.
+    // Ball exit offsets are not measured; use zero to aim from the pivot for now.
+    static final LauncherGeometry NECTAR = new LauncherGeometry(-145.9, 92.0, 0.0, 0.0);
 
     // Team's turretTurner: positional servo, 72 teeth driving 160 teeth.
     // Increasing servo position turns the shooter left as viewed from above.
@@ -55,13 +52,14 @@ public class AutoAimRed extends OpMode {
     // 4.5 servo turns total, 2.25 turns in each direction from 0.50.
     static final double SERVO_TRAVEL_DEG = 1620.0;
     static final double DRIVER_TEETH = 72.0, SHOOTER_TEETH = 160.0;
-    static final double DEG_PER_UNIT = SERVO_TRAVEL_DEG * DRIVER_TEETH / SHOOTER_TEETH;
+    // Nominal ratio is 729 deg/unit. Use the measured 90-degree calibration.
+    static final double FRONT_CAL_POS = 0.36226;
+    static final double LEFT_CAL_POS = 0.48898;
+    static final double DEG_PER_UNIT = 90.0 / (LEFT_CAL_POS - FRONT_CAL_POS);
     static final double CENTER_POS = 0.50;
-    // Nominally left at 0.50. This angle only affects the field bearing calculation.
-    // The servo midpoint stays fixed even if the measured mounting angle changes.
-    static final double CENTER_YAW_DEG = 90.0;
-    // Servo shaft +/-810 degrees. Geared shooter +/-364.5 degrees from the midpoint.
-    // Only the positional servo's full command range applies. No wire stops.
+    static final double CENTER_YAW_DEG = (CENTER_POS - FRONT_CAL_POS) * DEG_PER_UNIT;
+    // Measured shooter travel is about +/-355.114 degrees from midpoint.
+    // The servo still starts at 0.50 and uses its full 0..1 positional range.
     static final double MIN_DEG = (0.0 - CENTER_POS) * DEG_PER_UNIT;
     static final double MAX_DEG = (1.0 - CENTER_POS) * DEG_PER_UNIT;
     static final double TEST_DEG_PER_SEC = 360.0; // Shooter command degrees/second
@@ -76,7 +74,7 @@ public class AutoAimRed extends OpMode {
     private double x, y, heading;
     private boolean startPoseSet, poseValid;
     private double commandedDeg, lastTime;
-    private boolean nectar, waitForARelease, waitForXRelease;
+    private boolean waitForARelease, waitForXRelease;
 
     @Override public void init() {
         odo = hardwareMap.get(GoBildaPinpointDriver.class, PINPOINT_NAME);
@@ -130,7 +128,7 @@ public class AutoAimRed extends OpMode {
         showPose();
         telemetry.addLine("No confirmation needed. Start at 9,9,90.");
         telemetry.addLine(swivel == null ? "Preview only. No turretTurner servo."
-                : "PLAY moves the servo to 0.50 (left). Clear the turret.");
+                : "PLAY moves the servo to 0.50 (calibrated midpoint). Clear the turret.");
         telemetry.addData("Drive", driveReady ? "Ready, 50% test power" : "Missing drivetrain motor");
         telemetry.addLine(ALLIANCE_NAME + " alliance. Nearest opening selected automatically.");
         telemetry.update();
@@ -155,7 +153,6 @@ public class AutoAimRed extends OpMode {
         if (startPoseSet) updateDrive();
         else stopDrive();
 
-        if (gamepad1.yWasPressed()) nectar = !nectar;
         boolean toggle = gamepad1.aWasPressed() && !waitForARelease;
         if (!gamepad1.a) waitForARelease = false;
         if (!gamepad1.x) waitForXRelease = false;
@@ -163,15 +160,15 @@ public class AutoAimRed extends OpMode {
         else if (toggle) autoAim = !autoAim;
         if (!autoAim) returningToCenter = false;
 
-        LauncherGeometry layout = nectar ? NECTAR : POLLEN;
+        LauncherGeometry layout = NECTAR;
         int end = nearestAllianceEnd(x, y);
         Aim aim = poseValid ? solve(x, y, heading, ALLIANCE_SIDE, end, layout) : null;
         showPose();
         telemetry.addData("Target", "%s %s / %s", ALLIANCE_NAME, end < 0 ? "Audience" : "Far",
-                nectar ? "Nectar" : "Pollen");
+                "Nectar");
         telemetry.addData("Opening (in)", "%.2f, %.2f", MID + ALLIANCE_SIDE * SIDE, MID + end * END);
         if (aim != null) {
-            telemetry.addData(layout.known ? "Launch yaw / range" : "CENTER ESTIMATE",
+            telemetry.addData("Nectar yaw / pivot range",
                     "%+.1f deg / %.1f in", aim.yaw, aim.distance);
             telemetry.addLine("Yaw from forward, positive = left");
         }
@@ -206,12 +203,12 @@ public class AutoAimRed extends OpMode {
             // Swivel test: nearest geometric opening even when its cell is down.
             // Never run a feeder or wheel from this state.
             moveToward(target, dt);
-            state = layout.known ? "Tracking selected launcher" : "Tracking from robot center (approx.)";
+            state = "Tracking nectar turret (pivot estimate)";
         }
         telemetry.addData("Auto-aim", autoAim ? "ON" : "OFF");
         telemetry.addData("Swivel", state);
         telemetry.addLine("Nearest opening only. Upright cell unknown; no shooting.");
-        if (swivel != null) telemetry.addData("Commanded servo / turn from left", "%.5f / %+.1f deg",
+        if (swivel != null) telemetry.addData("Commanded servo / turn from midpoint", "%.5f / %+.1f deg",
                 servoPosition(commandedDeg), commandedDeg);
         telemetry.addData("Drive", driveReady ? "50% power" : "Missing drivetrain motor");
         telemetry.addLine("Sticks drive | A toggles aim | B stops aim | X centers when off");
@@ -352,7 +349,7 @@ public class AutoAimRed extends OpMode {
     }
 
     // Signed, continuous shooter displacement from the 0.50 orientation.
-    // 0.1 servo units * (1620 * 72 / 160) = 72.9 degrees at the shooter.
+    // The measured scale is about 71.023 shooter degrees per 0.1 servo units.
     static double servoPosition(double displacement) {
         if (!(displacement >= MIN_DEG && displacement <= MAX_DEG))
             throw new IllegalArgumentException("Outside servo travel");
